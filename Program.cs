@@ -32,6 +32,12 @@ static class Program {
                         $"[{DateTime.Now:s}] FATAL {x}\r\n\r\n");
                 } catch { }
         };
+        // A GameBanana 1-Click link (everest:...), when Options > 1-Click installs points the links at this app.
+        if (args.Any(a => a.StartsWith(OneClick.Scheme + ":", StringComparison.OrdinalIgnoreCase))) {
+            ApplicationConfiguration.Initialize();
+            OneClickForm.TryRun(args);
+            return 0;
+        }
         if (args.Contains("--selftest")) return SelfTest().GetAwaiter().GetResult();
         int si = Array.IndexOf(args, "--shot");
         if (si >= 0 && args.Length > si + 2) return Shot(args[si + 1], args[si + 2]);

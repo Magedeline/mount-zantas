@@ -561,6 +561,36 @@ class OptionsPage : Page {
         d3.Margin = new Padding(0, 0, 0, 4);
         Put(Ui.Section("Folders", d1, d2, d3), 1, 2);
 
+        // GameBanana's 1-Click buttons open everest: links, which Olympus handles by default.
+        var ocState = Ui.Lbl(OneClickRegistry.Describe(), 9.5f, false, Brand.Dim);
+        var ocUse = Ui.Btn("Use this app for 1-Click installs", () => { }, 320);
+        var ocBack = Ui.Btn("Give 1-Click back to the previous app", () => { }, 320);
+        void OcRefresh() {
+            ocState.Text = OneClickRegistry.Describe();
+            ocUse.Enabled = !OneClickRegistry.IsOurs();
+            ocBack.Enabled = OneClickRegistry.IsOurs();
+        }
+        ocUse.Click += (_, _) => {
+            try {
+                OneClickRegistry.Register(App.Cfg);
+                log.Log("GameBanana's Celeste 1-Click buttons now open " + Brand.Name + ". Downloads are MD5-checked and installed into the selected Celeste install.");
+            } catch (Exception ex) { log.Log("ERROR: " + ex.Message); }
+            OcRefresh();
+        };
+        ocBack.Click += (_, _) => {
+            try {
+                OneClickRegistry.Restore(App.Cfg);
+                log.Log("1-Click links were given back. " + OneClickRegistry.Describe());
+            } catch (Exception ex) { log.Log("ERROR: " + ex.Message); }
+            OcRefresh();
+        };
+        ocUse.Margin = new Padding(0, 4, 0, 4);
+        ocBack.Margin = new Padding(0, 0, 0, 4);
+        OcRefresh();
+        Put(Ui.Section("1-Click installs (GameBanana)",
+            Ui.Lbl("GameBanana's \"1-Click Install\" buttons for Celeste mods normally open Olympus.\r\nThis app can take them over for your Windows account, and give them back any time.", 9.5f, false, Brand.Dim),
+            ocState, ocUse, ocBack), 0, 3, 2);
+
         var ver = SelfUpdate.AppVersion;
         var about = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
         about.Controls.Add(new PictureBox {
@@ -570,7 +600,7 @@ class OptionsPage : Page {
             Height = 56
         });
         about.Controls.Add(Ui.Lbl($"{Brand.Name} {ver}\r\nA Celeste launcher and mod manager that uses the Everest mod loader (GPL-3.0).\r\nCeleste is made by Maddy Makes Games. This launcher is fan-made.", 9.5f, false, Brand.Dim));
-        Put(Ui.Section("About", about), 0, 3, 2);
+        Put(Ui.Section("About", about), 0, 4, 2);
         Controls.Add(f);
         Controls.Add(log);
     }

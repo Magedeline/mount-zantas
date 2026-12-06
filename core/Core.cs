@@ -24,6 +24,9 @@ class Config {
     public string Mirror { get; set; } = "0x0a.de";
     public string Accent { get; set; } = "#6a4cff";
     public string LastMap { get; set; }
+    // The per-user everest: (1-Click) command that was registered before Mount Zantas took the links over:
+    // null = Mount Zantas has not taken them over, "" = there was no per-user handler before.
+    public string OneClickPrevious { get; set; }
 
     // MOUNTZANTAS_DATA relocates all settings, caches and tools (used for safe testing against a scratch Celeste copy).
     public static string DataDir => Environment.GetEnvironmentVariable("MOUNTZANTAS_DATA") is { Length: > 0 } d ? d : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MountZantas");
