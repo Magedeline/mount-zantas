@@ -625,11 +625,26 @@ static class Topo {
     static void Extract(string zip, string label, Action<string> log) {
         using (var z = ZipFile.OpenRead(zip))
             if (z.GetEntry("Topo.exe") == null) throw new Exception("That zip doesn't contain Topo.exe at its top level.");
+        // A running Topo.exe can't be deleted or overwritten, so say so instead of failing half-way.
+        if (IsRunning()) throw new Exception("Topo is open. Close it, then update again.");
+        // Unpack next to the install first, so a failure leaves the old version in place.
+        var stage = Dir + ".new";
+        if (Directory.Exists(stage)) Directory.Delete(stage, true);
+        ZipFile.ExtractToDirectory(zip, stage, true);
+        File.WriteAllText(Path.Combine(stage, "version.txt"), label);
         if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
-        Directory.CreateDirectory(Dir);
-        ZipFile.ExtractToDirectory(zip, Dir, true);
-        File.WriteAllText(Path.Combine(Dir, "version.txt"), label);
+        Directory.Move(stage, Dir);
         log("Topo installed.");
+    }
+    /// <summary>Whether a Topo.exe from the launcher's install folder is running.</summary>
+    static bool IsRunning() {
+        var exe = Path.GetFullPath(Path.Combine(Dir, "Topo.exe"));
+        foreach (var p in Process.GetProcessesByName("Topo")) {
+            try { if (string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) return true; }
+            catch { }   // another user's or an elevated process: not ours to check
+            finally { p.Dispose(); }
+        }
+        return false;
     }
     public static void Launch(Install inst, string map = null) {
         Need();
