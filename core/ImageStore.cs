@@ -10,7 +10,9 @@ static class ImageStore {
 
     public static bool Allowed(string url) {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return false;
-        return u.Host == "images.gamebanana.com" || (u.Host == "raw.githubusercontent.com" && u.AbsolutePath.StartsWith("/EverestAPI/EverestAPI.github.io/"));
+        return u.Host == "images.gamebanana.com"
+            || (u.Host == "everestapi.github.io" && u.AbsolutePath.StartsWith("/olympusnews/"))   // where the news feed keeps its pictures
+            || (u.Host == "raw.githubusercontent.com" && u.AbsolutePath.StartsWith("/EverestAPI/EverestAPI.github.io/"));
     }
 
     public static Task<byte[]> GetBytes(string url) {

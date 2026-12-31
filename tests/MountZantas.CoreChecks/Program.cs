@@ -489,6 +489,11 @@ static class Checks {
                 !ImageStore.Allowed("http://images.gamebanana.com/x.jpg")
                 && !ImageStore.Allowed("https://evil.example.com/a.png")
                 && !ImageStore.Allowed("https://raw.githubusercontent.com/someone/else/main/a.png")
+                && !ImageStore.Allowed("http://everestapi.github.io/olympusnews/images/a.png")
+                && !ImageStore.Allowed("https://everestapi.github.io/other/a.png")
+                && !ImageStore.Allowed("https://everestapi.github.io/olympusnews/../other/a.png")
+                && !ImageStore.Allowed("https://everestapi.github.io.example.com/olympusnews/a.png")
+                && ImageStore.Allowed("https://everestapi.github.io/olympusnews/images/a.png")
                 && ImageStore.Allowed("https://images.gamebanana.com/img/ss/mods/a.jpg"),
                 "image host allow-list (https + known hosts only)");
             var (top, _) = await GameBanana.Search("", 1);
