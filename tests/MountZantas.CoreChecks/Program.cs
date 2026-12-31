@@ -265,6 +265,19 @@ static class Checks {
             Ok(EverestSvc.CelesteVersion(new Install { Path = game }) == "1.4.0.0", "a game with no version number is shown as 1.4.0.0");
         }
 
+        // ----- The Everest shown is the one inside the game, not what loose files claim -----
+        {
+            var game = FakeCeleste(Temp("loader"));
+            var inst = new Install { Path = game };
+            var dll = Path.Combine(game, "Celeste.dll");
+            Touch(Path.Combine(game, "Celeste.Mod.mm.dll"));
+            Touch(Path.Combine(game, "update-build.txt"), "6823");
+            File.Copy(typeof(EverestSvc).Assembly.Location, dll, true);   // any .NET file without Everest in it
+            Ok(EverestSvc.EverestVersion(inst) == null, "an unpatched game with leftover Everest files is shown as having no Everest");
+            File.Copy(typeof(Checks).Assembly.Location, dll, true);   // this file has the stand-in Celeste.Mod.Everest below
+            Ok(EverestSvc.EverestVersion(inst) == "(Lhotse 9.8.7)", "Lhotse is shown by its own version, not an old Everest marker");
+        }
+
         // ----- Everest uninstall restores the originals (works on any OS) -----
         {
             var game = FakeCeleste(Temp("everest"));
@@ -616,4 +629,13 @@ static class Net_ {
     public static Task<string> GitHubDigest(string url, string asset) => MountZantas.Net.GitHubDigest(url, asset);
     public static Task Download(string url, string dest) => MountZantas.Net.Download(url, dest);
     public static string Sha256(string f) => MountZantas.Net.Sha256(f);
+}
+
+// Stand-in for a game patched with Lhotse; the loader check above reads this file.
+namespace Celeste.Mod {
+    public static class Everest {
+        public static class Lhotse {
+            public const string VersionString = "9.8.7";
+        }
+    }
 }

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -334,11 +336,53 @@ static class EverestSvc {
     public static string EverestVersion(Install i) {
         var p = Path.Combine(i.Path, "Celeste.Mod.mm.dll");
         if (!File.Exists(p)) return null;
+        var (patched, lhotse) = LoaderInGame(Path.Combine(i.Path, "Celeste.dll"));
+        if (patched == false) return null;   // a failed install leaves Everest's files next to an unpatched game
+        if (lhotse != null) return $"(Lhotse {lhotse})";   // the marker file below may still name the Everest build Lhotse replaced
         try {
             var b = File.ReadAllText(Path.Combine(i.Path, "update-build.txt")).Trim();
             if (int.TryParse(b, out var n) && n > 0) return n.ToString();
         } catch { }
         return "(build unknown)";   // the DLL's own version number is not the Everest build number, so don't show it as one
+    }
+
+    static readonly Dictionary<string, (DateTime Time, long Size, (bool? Patched, string Lhotse) Result)> loaderCache = new(StringComparer.OrdinalIgnoreCase);
+
+    // Whether the game code really contains Everest (null when the file can't be read), and the Lhotse version if it is that fork.
+    // The install list asks on every repaint, so the answer is kept until the file changes.
+    static (bool? Patched, string Lhotse) LoaderInGame(string dll) {
+        try {
+            var f = new FileInfo(dll);
+            if (!f.Exists) return (null, null);
+            lock (loaderCache) {
+                if (loaderCache.TryGetValue(dll, out var c) && c.Time == f.LastWriteTimeUtc && c.Size == f.Length) return c.Result;
+                var r = ReadLoader(dll);
+                loaderCache[dll] = (f.LastWriteTimeUtc, f.Length, r);
+                return r;
+            }
+        } catch { return (null, null); }
+    }
+    static (bool? Patched, string Lhotse) ReadLoader(string dll) {
+        using var fs = new FileStream(dll, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var pe = new PEReader(fs);
+        if (!pe.HasMetadata) return (null, null);
+        var md = pe.GetMetadataReader();
+        foreach (var h in md.TypeDefinitions) {
+            var t = md.GetTypeDefinition(h);
+            if (!md.StringComparer.Equals(t.Name, "Everest") || !md.StringComparer.Equals(t.Namespace, "Celeste.Mod")) continue;
+            foreach (var nh in t.GetNestedTypes()) {
+                var n = md.GetTypeDefinition(nh);
+                if (!md.StringComparer.Equals(n.Name, "Lhotse")) continue;
+                foreach (var fh in n.GetFields()) {
+                    var field = md.GetFieldDefinition(fh);
+                    if (!md.StringComparer.Equals(field.Name, "VersionString") || field.GetDefaultValue().IsNil) continue;
+                    var blob = md.GetBlobReader(md.GetConstant(field.GetDefaultValue()).Value);
+                    return (true, blob.ReadUTF16(blob.Length));
+                }
+            }
+            return (true, null);
+        }
+        return (false, null);
     }
 
     public static async Task Install(Install inst, EverestBuild b, Action<string> log, IProgress<int> prog, bool allowUnverified) {
