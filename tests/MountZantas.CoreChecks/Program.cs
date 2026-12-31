@@ -56,6 +56,33 @@ static class Checks {
         var data = Temp("data");
         Environment.SetEnvironmentVariable("MOUNTZANTAS_DATA", data);
 
+        // ----- Everest extraction: a file held open elsewhere must stop the install before anything is changed -----
+        {
+            var ld = Temp("locked");
+            Touch(Path.Combine(ld, "A.dll"), "old");
+            Touch(Path.Combine(ld, "NLua.dll"), "old");
+            Touch(Path.Combine(ld, "Celeste.dll"), "old");
+            var lz = Path.Combine(Temp("lockedzip"), "main.zip");
+            using (var z = ZipFile.Open(lz, ZipArchiveMode.Create))
+                foreach (var n in new[] { "A.dll", "NLua.dll", "sub/New.dll" }) {
+                    using var sw = new StreamWriter(z.CreateEntry("main/" + n).Open());
+                    sw.Write("new");
+                }
+            var li = new Install { Name = "locked", Path = ld };
+            string Try() {
+                try { EverestSvc.Extract(li, lz); return null; } catch (Exception ex) { return ex.Message; }
+            }
+            foreach (var held in new[] { "NLua.dll", "Celeste.dll" }) {   // one from the zip, one only the patcher rewrites
+                string msg;
+                using (File.Open(Path.Combine(ld, held), FileMode.Open, FileAccess.Read, FileShare.Read)) msg = Try();
+                Ok(msg != null && msg.Contains(held) && msg.Contains("Nothing was changed"), $"a locked {held} is reported by name");
+                if (Platform.Windows) Ok(msg != null && msg.Contains("PID " + Environment.ProcessId), $"the program holding {held} is named");
+                Ok(File.ReadAllText(Path.Combine(ld, "A.dll")) == "old" && !Directory.Exists(Path.Combine(ld, "sub")), $"nothing is extracted while {held} is locked");
+            }
+            Ok(Try() == null && File.ReadAllText(Path.Combine(ld, "NLua.dll")) == "new" && File.ReadAllText(Path.Combine(ld, "sub", "New.dll")) == "new",
+                "the same zip extracts once the files are free");
+        }
+
         // ----- platform -----
         Ok(
             Platform.Windows ^ Platform.Mac ^ Platform.Linux
@@ -227,6 +254,15 @@ static class Checks {
                     (File.GetUnixFileMode(f) & UnixFileMode.UserExecute) != 0,
                     "executable permission is set (zip extraction drops it)");
             }
+        }
+
+        // ----- Everest is refused on Celeste 1.5 and later (it only patches 1.4) -----
+        {
+            Ok(EverestSvc.EverestBlockReason("1.4.0.0") == null, "Everest install is allowed on Celeste 1.4.0.0");
+            Ok(EverestSvc.EverestBlockReason("1.5.0.0") != null, "Everest install is refused on Celeste 1.5.0.0");
+            Ok(EverestSvc.EverestBlockReason("?") == null, "an unreadable Celeste version does not block Everest");
+            var game = FakeCeleste(Temp("celeste14"));
+            Ok(EverestSvc.CelesteVersion(new Install { Path = game }) == "1.4.0.0", "a game with no version number is shown as 1.4.0.0");
         }
 
         // ----- Everest uninstall restores the originals (works on any OS) -----

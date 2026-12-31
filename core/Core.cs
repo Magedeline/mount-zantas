@@ -321,7 +321,15 @@ static class EverestSvc {
                 if (File.Exists(p) && FileVersionInfo.GetVersionInfo(p).FileVersion is string v && v != "1.0.0.0") return v;
             } catch { }
         }
-        return "1.4.0.0";   // Celeste's only released version; patched copies report a launcher stub version
+        return "1.4.0.0";   // 1.4 files carry no real version number (they report 1.0.0.0); 1.5 and later report their own in Celeste.dll
+    }
+    // Celeste 1.5 moved to .NET 10, SDL3 and FMOD 2, and its Celeste.exe is a launcher next to Celeste.dll.
+    // Everest builds made for 1.4 can't patch that, and a failed patch can leave the game unable to start,
+    // so the install is refused up front. Returns why, or null when Everest can go in.
+    public static string EverestBlockReason(string celesteVersion) {
+        if (!Version.TryParse(celesteVersion, out var v) || v < new Version(1, 5)) return null;
+        return $"This install is Celeste {celesteVersion}. Everest only supports Celeste 1.4.0.0 so far, so nothing was installed. "
+            + "You can still play this install without mods; for modded play use a Celeste 1.4.0.0 install.";
     }
     public static string EverestVersion(Install i) {
         var p = Path.Combine(i.Path, "Celeste.Mod.mm.dll");
@@ -334,6 +342,7 @@ static class EverestSvc {
     }
 
     public static async Task Install(Install inst, EverestBuild b, Action<string> log, IProgress<int> prog, bool allowUnverified) {
+        if (EverestBlockReason(CelesteVersion(inst)) is string blocked) throw new Exception(blocked);
         var tmp = Path.Combine(Path.GetTempPath(), "mountzantas-everest.zip");
         log($"Downloading Everest {b.Version} ({b.Branch})...");
         await Net.Download(b.Download, tmp, prog);
@@ -351,19 +360,7 @@ static class EverestSvc {
         }
         else log("WARNING: installing a build with no published checksum.");
         log("Extracting...");
-        var root = Path.GetFullPath(inst.Path).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        await Task.Run(() => {
-            using var zf = ZipFile.OpenRead(tmp);
-            foreach (var e in zf.Entries) {
-                var rel = e.FullName;
-                if (rel.StartsWith("main/")) rel = rel.Substring(5);
-                if (rel.Length == 0 || rel.EndsWith("/")) continue;
-                var dest = Path.GetFullPath(Path.Combine(inst.Path, rel));
-                if (!dest.StartsWith(root, Platform.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;   // zip-slip guard
-                Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                e.ExtractToFile(dest, true);
-            }
-        });
+        await Task.Run(() => Extract(inst, tmp));
         File.Delete(tmp);
         log("Running the Everest patcher...");
         var exe = Platform.MiniInstallerPath(inst.Path);
@@ -384,6 +381,28 @@ static class EverestSvc {
         // Mount Zantas's own loader layer goes in with Everest (or is updated if this program has a newer one).
         if (ZantasLoader.NeedsInstall(inst)) {
             ZantasLoader.Install(inst, log);
+        }
+    }
+
+    // Unpacks Everest's main.zip over the game. Every file is checked first: stopping at a file that is in use
+    // half-way through would leave a mix of two Everest builds.
+    internal static void Extract(Install inst, string zip) {
+        var root = Path.GetFullPath(inst.Path).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        using var zf = ZipFile.OpenRead(zip);
+        var files = new List<(ZipArchiveEntry Entry, string Dest)>();
+        foreach (var e in zf.Entries) {
+            var rel = e.FullName;
+            if (rel.StartsWith("main/")) rel = rel.Substring(5);
+            if (rel.Length == 0 || rel.EndsWith("/")) continue;
+            var dest = Path.GetFullPath(Path.Combine(inst.Path, rel));
+            if (!dest.StartsWith(root, Platform.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;   // zip-slip guard
+            files.Add((e, dest));
+        }
+        // The patcher rewrites the game itself, which is not in the zip.
+        FileLocks.Check(files.Select(f => f.Dest).Concat(new[] { "Celeste.exe", "Celeste.dll" }.Select(n => Path.Combine(root, n))));
+        foreach (var (e, dest) in files) {
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            e.ExtractToFile(dest, true);
         }
     }
 
